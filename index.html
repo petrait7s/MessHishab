@@ -12,8 +12,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hind Siliguri
 main{max-width:34rem;margin:auto;padding:1rem}
 h1{font-size:1.5rem;margin:.5rem 0}
 h2{font-size:1.05rem;margin:1.5rem 0 .25rem}
-input,button{font:inherit;color:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--card)}
-input{width:100%;margin-bottom:.5rem}
+input,select,button{font:inherit;color:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+input,select{width:100%;margin-bottom:.5rem}
 button{cursor:pointer}
 .main{background:var(--go);color:var(--bg);border-color:var(--go);width:100%;font-weight:600}
 button:disabled{opacity:.5}
@@ -35,7 +35,8 @@ button:disabled{opacity:.5}
 <div id="msg" role="status"></div>
 
 <section id="login">
-  <input id="code" placeholder="আপনার code দিন" autocomplete="off">
+  <select id="name" aria-label="নাম"></select>
+  <input id="pin" type="password" placeholder="Manager PIN (থাকলে)" autocomplete="off">
   <button class="main" id="enter">ঢুকুন</button>
 </section>
 
@@ -58,8 +59,8 @@ button:disabled{opacity:.5}
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbyEYXXLTxqp4C_Vk6HSvOUJdkSqxp5i5rWOJMNKUwCqsdMRGTvGNcfZF3IK2ESvZAE/exec';
 const $ = id => document.getElementById(id);
-let code = '', data = null, pending = null;
-try { code = localStorage.getItem('code') || ''; } catch {}
+let user = '', pin = '', data = null, pending = null;
+try { user = localStorage.getItem('name') || ''; pin = localStorage.getItem('pin') || ''; } catch {}
 
 const now = new Date();
 const today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -67,9 +68,9 @@ $('day').value = today;
 $('month').value = today.slice(0, 7);
 
 async function call(body) {
-  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ p_code: code, ...body }) });
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ p_name: user, p_pin: pin, ...body }) });
   const out = await res.json();
-  if (out && out.error) throw new Error(out.error === 'bad_code' ? 'Code ভুল হয়েছে' : out.error);
+  if (out && out.error) throw new Error(out.error === 'bad_name' ? 'নাম পাওয়া যায়নি' : out.error === 'bad_pin' ? 'Manager PIN ভুল হয়েছে' : out.error);
   return out;
 }
 
@@ -88,7 +89,7 @@ async function run(job) {
 
 async function load(items = []) {
   data = await call({ p_items: items });
-  try { localStorage.setItem('code', code); } catch {}
+  try { localStorage.setItem('name', user); localStorage.setItem('pin', pin); } catch {}
   $('login').hidden = true;
   $('app').hidden = false;
   render();
@@ -145,8 +146,9 @@ function render() {
 }
 
 $('enter').onclick = () => {
-  code = $('code').value.trim().toLowerCase();
-  if (code) run(() => load());
+  user = $('name').value;
+  pin = $('pin').value.trim();
+  if (user) run(() => load());
 };
 
 $('add').onclick = () => {
@@ -168,11 +170,16 @@ $('add').onclick = () => {
 $('month').onchange = render;
 $('reload').onclick = () => run(() => load());
 $('out').onclick = () => {
-  try { localStorage.removeItem('code'); } catch {}
+  try { localStorage.removeItem('name'); localStorage.removeItem('pin'); } catch {}
   location.reload();
 };
 
-if (code) run(() => load());
+run(async () => {
+  const out = await call({ fn: 'names' });
+  if (!out.names) throw new Error('Apps Script এ New version deploy করুন');
+  $('name').replaceChildren(...out.names.map(n => new Option(n, n)));
+  if (user) await load();
+});
 </script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
 </body>
