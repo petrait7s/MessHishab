@@ -25,6 +25,9 @@ button:disabled{opacity:.5}
 .del{color:var(--bad)}
 #msg{color:var(--bad);min-height:1.6em}
 </style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#176b45">
 </head>
 <body>
 <main>
@@ -171,5 +174,6 @@ $('out').onclick = () => {
 
 if (code) run(() => load());
 </script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
 </body>
 </html>
