@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>মেসের বাজার খাতা</title>
+<style>
+:root{--bg:#eef4ef;--card:#fff;--ink:#15261c;--mute:#5d6f64;--line:#cbdad0;--go:#176b45;--bad:#a83232;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a14;--card:#18261d;--ink:#e6f1e9;--mute:#9bb0a2;--line:#2d4235;--go:#4cbb86;--bad:#ef8a8a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hind Siliguri",system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+h1{font-size:1.5rem;margin:.5rem 0}
+h2{font-size:1.05rem;margin:1.5rem 0 .25rem}
+input,button{font:inherit;color:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+input{width:100%;margin-bottom:.5rem}
+button{cursor:pointer}
+.main{background:var(--go);color:var(--bg);border-color:var(--go);width:100%;font-weight:600}
+button:disabled{opacity:.5}
+.row{display:flex;justify-content:space-between;gap:.75rem;padding:.6rem 0;border-bottom:1px dashed var(--line)}
+.row small{display:block;color:var(--mute)}
+.row div:first-child{min-width:0;overflow-wrap:anywhere}
+.row div:last-child{text-align:right;white-space:nowrap}
+.row button{padding:.1rem .5rem;font-size:.85rem;margin-left:.25rem}
+.del{color:var(--bad)}
+#msg{color:var(--bad);min-height:1.6em}
+</style>
+</head>
+<body>
+<main>
+<h1>মেসের বাজার খাতা</h1>
+<div id="msg" role="status"></div>
+
+<section id="login">
+  <input id="code" placeholder="আপনার code দিন" autocomplete="off">
+  <button class="main" id="enter">ঢুকুন</button>
+</section>
+
+<section id="app" hidden>
+  <p><b id="who"></b> <button id="out">Logout</button> <button id="reload">Refresh</button></p>
+  <input id="day" type="date" aria-label="তারিখ">
+  <input id="amount" type="number" min="1" inputmode="decimal" placeholder="টাকা">
+  <input id="note" maxlength="500" placeholder="কী কিনলেন">
+  <button class="main" id="add">বাজার যোগ করুন</button>
+
+  <h2>মাস</h2>
+  <input id="month" type="month" aria-label="মাস">
+  <h2>Approved হিসাব</h2>
+  <div id="totals"></div>
+  <h2>বাজার তালিকা</h2>
+  <div id="list"></div>
+</section>
+</main>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyEYXXLTxqp4C_Vk6HSvOUJdkSqxp5i5rWOJMNKUwCqsdMRGTvGNcfZF3IK2ESvZAE/exec';
+const $ = id => document.getElementById(id);
+let code = '', data = null, pending = null;
+try { code = localStorage.getItem('code') || ''; } catch {}
+
+const now = new Date();
+const today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+$('day').value = today;
+$('month').value = today.slice(0, 7);
+
+async function call(body) {
+  const res = await fetch(API, { method: 'POST', body: JSON.stringify({ p_code: code, ...body }) });
+  const out = await res.json();
+  if (out && out.error) throw new Error(out.error === 'bad_code' ? 'Code ভুল হয়েছে' : out.error);
+  return out;
+}
+
+async function run(job) {
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach(b => b.disabled = true);
+  $('msg').textContent = 'অপেক্ষা করুন...';
+  try {
+    await job();
+    $('msg').textContent = '';
+  } catch (e) {
+    $('msg').textContent = e.message === 'Failed to fetch' ? 'সংযোগ হয়নি, আবার চেষ্টা করুন' : e.message;
+  }
+  document.querySelectorAll('button').forEach(b => b.disabled = false);
+}
+
+async function load(items = []) {
+  data = await call({ p_items: items });
+  try { localStorage.setItem('code', code); } catch {}
+  $('login').hidden = true;
+  $('app').hidden = false;
+  render();
+}
+
+function el(tag, text) {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  return n;
+}
+
+function line(title, sub, amount) {
+  const row = el('div'), left = el('div'), right = el('div');
+  row.className = 'row';
+  left.append(el('b', title), el('small', sub));
+  right.append(el('b', '৳' + amount));
+  row.append(left, right);
+  return row;
+}
+
+function button(text, action, id, cls) {
+  const b = el('button', text);
+  if (cls) b.className = cls;
+  b.onclick = () => {
+    if (action === 'del' && !confirm('Delete করবেন?')) return;
+    run(async () => { await call({ fn: 'act', p_action: action, p_id: id }); await load(); });
+  };
+  return b;
+}
+
+function render() {
+  $('who').textContent = data.name + (data.manager ? ' (Manager)' : '');
+  const rows = data.rows.filter(r => r.day.startsWith($('month').value));
+
+  const sums = {};
+  let total = 0;
+  rows.filter(r => r.approved).forEach(r => {
+    sums[r.name] = (sums[r.name] || 0) + Number(r.amount);
+    total += Number(r.amount);
+  });
+  $('totals').replaceChildren(
+    ...Object.entries(sums).map(([n, a]) => line(n, '', a)),
+    line('মোট', '', total));
+
+  $('list').replaceChildren(...rows.map(r => {
+    const row = line(r.name, r.day + (r.note ? ', ' + r.note : '') + (r.approved ? '' : ' (pending)'), r.amount);
+    const actions = el('div');
+    if (data.manager && !r.approved) actions.append(button('Approve', 'ok', r.id));
+    if (data.manager || (r.mine && !r.approved)) actions.append(button('Delete', 'del', r.id, 'del'));
+    row.lastChild.append(actions);
+    return row;
+  }));
+  if (!rows.length) $('list').textContent = 'এই মাসে এখনো কোনো বাজার নেই।';
+}
+
+$('enter').onclick = () => {
+  code = $('code').value.trim().toLowerCase();
+  if (code) run(() => load());
+};
+
+$('add').onclick = () => {
+  const day = $('day').value, amount = Number($('amount').value), note = $('note').value.trim();
+  if (!day || !(amount > 0)) { $('msg').textContent = 'তারিখ আর টাকা দিন'; return; }
+  // same entry abar pathale same id jay, tai duplicate hoy na
+  const key = JSON.stringify([day, amount, note]);
+  if (!pending || pending.key !== key)
+    pending = { key, item: { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), day, amount, note } };
+  run(async () => {
+    await load([pending.item]);
+    pending = null;
+    $('amount').value = $('note').value = '';
+    $('month').value = day.slice(0, 7);
+    render();
+  });
+};
+
+$('month').onchange = render;
+$('reload').onclick = () => run(() => load());
+$('out').onclick = () => {
+  try { localStorage.removeItem('code'); } catch {}
+  location.reload();
+};
+
+if (code) run(() => load());
+</script>
+</body>
+</html>
